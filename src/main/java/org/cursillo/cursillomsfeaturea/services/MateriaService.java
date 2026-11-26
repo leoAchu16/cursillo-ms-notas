@@ -18,6 +18,12 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
+
 @Service
 @RequiredArgsConstructor
 @Slf4j
@@ -43,7 +49,7 @@ public class MateriaService {
 
         materia = materiaRepository.save(materia);
 
-        MateriaDTO dtoCreado = materiaMapper.toDto(materia);
+        MateriaDTO dtoCreado = aDto(materia);
         log.info("Materia creada exitosamente con ID: {}", materia.getIdMateria());
         log.info("[CACHE] PUT -> notas:categoria:{}", dtoCreado.getIdMateria());
 
@@ -64,7 +70,7 @@ public class MateriaService {
             materia.setProfesor(profesorRepository.getReferenceById(dto.getIdProfesor()));
         }
 
-        MateriaDTO dtoActualizado = materiaMapper.toDto(materiaRepository.save(materia));
+        MateriaDTO dtoActualizado = aDto(materiaRepository.save(materia));
         log.info("[CACHE] PUT -> notas:categoria:{} (Actualización)", id);
 
         return dtoActualizado;
@@ -75,7 +81,7 @@ public class MateriaService {
     public MateriaDTO buscarPorId(Integer id) {
         log.info("[CACHE] MISS -> Buscando materia ID: {} en BD", id);
         return materiaRepository.findByIdMateriaAndActivoTrue(id)
-                .map(materiaMapper::toDto)
+                .map(this::aDto)
                 .orElseThrow(() -> new EntityNotFoundException("Materia no encontrada o inactiva con ID: " + id));
     }
 
@@ -83,6 +89,7 @@ public class MateriaService {
     public Page<MateriaDTO> listarTodos(Pageable pageable) {
         log.info("Listando materias con paginación");
         Page<MateriaDTO> pagina = materiaRepository.findByActivoTrue(pageable).map(materiaMapper::toDto);
+        completarProfesores(pagina.getContent());
         cachearPaginaIndividualmente(pagina);
         return pagina;
     }
@@ -92,6 +99,7 @@ public class MateriaService {
         log.info("Buscando materias por nombre: {}", nombre);
         Page<MateriaDTO> pagina = materiaRepository.findByNombreMateriaContainingIgnoreCaseAndActivoTrue(nombre, pageable)
                 .map(materiaMapper::toDto);
+        completarProfesores(pagina.getContent());
         cachearPaginaIndividualmente(pagina);
         return pagina;
     }
@@ -101,6 +109,7 @@ public class MateriaService {
         log.info("Buscando materias activas para el profesor ID: {}", idProfesor);
         Page<MateriaDTO> pagina = materiaRepository.findByProfesor_IdUsuarioAndActivoTrue(idProfesor, pageable)
                 .map(materiaMapper::toDto);
+        completarProfesores(pagina.getContent());
         cachearPaginaIndividualmente(pagina);
         return pagina;
     }
@@ -114,6 +123,28 @@ public class MateriaService {
 
         materia.setActivo(false);
         log.info("Materia ID: {} marcada inactiva. [CACHE] EVICT -> eliminando de notas:categoria", id);
+    }
+
+    private MateriaDTO aDto(Materia materia) {
+        MateriaDTO dto = materiaMapper.toDto(materia);
+        completarProfesores(List.of(dto));
+        return dto;
+    }
+
+    /**
+     * Completa el nombre del profesor de cada materia con una sola consulta.
+     */
+    private void completarProfesores(List<MateriaDTO> materias) {
+        Set<Integer> ids = materias.stream()
+                .map(MateriaDTO::getIdProfesor)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        if (ids.isEmpty()) return;
+
+        Map<Integer, String> nombres = profesorRepository.buscarNombres(ids).stream()
+                .collect(Collectors.toMap(ProfesorRepository.NombreProfesor::getIdUsuario,
+                        ProfesorRepository.NombreProfesor::getNombre));
+        materias.forEach(m -> m.setNombreProfesor(nombres.get(m.getIdProfesor())));
     }
 
     /**
