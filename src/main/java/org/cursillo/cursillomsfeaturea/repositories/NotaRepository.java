@@ -13,6 +13,8 @@ public interface NotaRepository extends JpaRepository<Nota, Integer> {
 
     Page<Nota> findByActivoTrue(Pageable pageable);//limintes de paginacion
     Page<Nota> findByExamen_IdExamenAndActivoTrue(Integer idExamen, Pageable pageable);//buesqueda de id exmen espesifico por id
+    Page<Nota> findByAlumno_IdUsuarioAndActivoTrue(Integer idAlumno, Pageable pageable);//notas de un alumno
+    Page<Nota> findByExamen_IdExamenAndAlumno_IdUsuarioAndActivoTrue(Integer idExamen, Integer idAlumno, Pageable pageable);//nota de un alumno en un examen
     Page<Nota> findByExamen_IdExamenAndAlumno_NombreContainingIgnoreCaseAndActivoTrue(
             Integer idExamen, String nombre, Pageable pageable);
 }
