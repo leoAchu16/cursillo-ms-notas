@@ -2,9 +2,11 @@ package org.cursillo.cursillomsfeaturea.controllers;
 
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.persistence.EntityNotFoundException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.cursillo.commons.dto.NotaDTO;
+import org.cursillo.cursillomsfeaturea.security.UsuarioActual;
 import org.cursillo.cursillomsfeaturea.services.NotaService;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -23,6 +25,7 @@ import java.util.List;
 public class NotaController {
 
     private final NotaService notaService;
+    private final UsuarioActual usuarioActual;
 
     @PostMapping
     @PreAuthorize("hasAnyRole('PROFESOR', 'SECRETARIA')")
@@ -53,7 +56,13 @@ public class NotaController {
     @Operation(summary = "Obtener los detalles de una nota específica")
     public ResponseEntity<NotaDTO> obtenerNota(@PathVariable Integer id) {
         log.info("Endpoint GET /api/notas/{} llamado", id);
-        return ResponseEntity.ok(notaService.buscarPorId(id));
+        NotaDTO nota = notaService.buscarPorId(id);
+        // El chequeo va acá y no en el service porque buscarPorId está cacheado (@Cacheable):
+        // la caché es compartida entre usuarios. Se responde 404 para no revelar que existe.
+        if (usuarioActual.esSoloAlumno() && !usuarioActual.esDuenho(nota.getIdAlumno())) {
+            throw new EntityNotFoundException("Nota no encontrada o inactiva");
+        }
+        return ResponseEntity.ok(nota);
     }
 
     @GetMapping
@@ -62,6 +71,14 @@ public class NotaController {
     public ResponseEntity<Page<NotaDTO>> listarNotas(Pageable pageable) {
         log.info("Endpoint GET /api/notas llamado");
         return ResponseEntity.ok(notaService.listarTodos(pageable));
+    }
+
+    @GetMapping("/mias")
+    @PreAuthorize("hasRole('ALUMNO')")
+    @Operation(summary = "Listar las notas del alumno logueado (paginado)")
+    public ResponseEntity<Page<NotaDTO>> listarMisNotas(Pageable pageable) {
+        log.info("Endpoint GET /api/notas/mias llamado");
+        return ResponseEntity.ok(notaService.listarMias(pageable));
     }
 
     @GetMapping("/buscar")
