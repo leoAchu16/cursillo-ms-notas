@@ -5,7 +5,10 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.cursillo.commons.dto.ExamenDTO;
+import org.cursillo.commons.dto.NotaDTO;
+import org.cursillo.cursillomsfeaturea.dto.CargaNotaDTO;
 import org.cursillo.cursillomsfeaturea.services.ExamenService;
+import org.cursillo.cursillomsfeaturea.services.NotaService;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
@@ -21,6 +24,7 @@ import org.springframework.web.bind.annotation.*;
 public class ExamenController {
 
     private final ExamenService examenService;
+    private final NotaService notaService;
 
     @PostMapping
     @PreAuthorize("hasAnyRole('PROFESOR', 'SECRETARIA')")
@@ -62,8 +66,17 @@ public class ExamenController {
         return ResponseEntity.ok(examenService.buscarPorTitulo(titulo, pageable));
     }
 
+    @PutMapping("/{id}/notas")
+    @PreAuthorize("hasAnyRole('PROFESOR', 'SECRETARIA')")
+    @Operation(summary = "Guardar las notas de un examen (crea o actualiza; todo o nada)")
+    public ResponseEntity<java.util.List<NotaDTO>> cargarNotas(@PathVariable Integer id, @RequestBody java.util.List<CargaNotaDTO> cargas) {
+        log.info("Endpoint PUT /api/examenes/{}/notas llamado ({} notas)", id, cargas == null ? 0 : cargas.size());
+        return ResponseEntity.ok(notaService.cargarNotasDeExamen(id, cargas));
+    }
+
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('SECRETARIA')")
+    // El profesor solo elimina exámenes de sus materias y sin notas (lo controla el service)
+    @PreAuthorize("hasAnyRole('PROFESOR', 'SECRETARIA')")
     @Operation(summary = "Cancelar/Eliminar lógicamente un examen")
     public ResponseEntity<Void> eliminarExamen(@PathVariable Integer id) {
         log.info("Endpoint DELETE /api/examenes/{} llamado", id);
