@@ -25,6 +25,13 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         return armarRespuesta(HttpStatus.NOT_FOUND, "No encontrado", ex.getMessage());
     }
 
+    // Reglas del negocio que no se cumplen (validaciones del service)
+    @ExceptionHandler(BadRequestException.class)
+    public ResponseEntity<Map<String, Object>> handleBadRequest(BadRequestException ex) {
+        log.warn("Petición rechazada: {}", ex.getMessage());
+        return armarRespuesta(HttpStatus.BAD_REQUEST, "Petición inválida", ex.getMessage());
+    }
+
     // Rechazos de @PreAuthorize
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<Map<String, Object>> handleAccessDenied(AccessDeniedException ex) {
