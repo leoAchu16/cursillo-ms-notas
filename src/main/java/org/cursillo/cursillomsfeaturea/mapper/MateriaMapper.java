@@ -13,7 +13,9 @@ import java.time.ZoneOffset;
 @Mapper(componentModel = "spring")
 public interface MateriaMapper {
 
+    // El nombre del profesor lo completa el servicio, con una sola consulta por página
     @Mapping(target = "idProfesor", source = "profesor.idUsuario")
+    @Mapping(target = "nombreProfesor", ignore = true)
     MateriaDTO toDto(Materia materia);
 
     @Mapping(target = "idMateria", ignore = true)
