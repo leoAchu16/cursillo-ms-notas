@@ -33,7 +33,7 @@ public class ExamenService {
     private final CacheManager cacheManager;
 
     @Transactional
-    @CachePut(value = "notas:detalle", key = "#result.idExamen")
+    @CachePut(value = "notas:examen", key = "#result.idExamen")
     public ExamenDTO crear(ExamenDTO dto) {
         log.info("Iniciando creación de examen: {}", dto.getTitulo());
 
@@ -51,13 +51,13 @@ public class ExamenService {
 
         ExamenDTO dtoCreado = examenMapper.toDto(examen);
         log.info("Examen creado exitosamente con ID: {}", examen.getIdExamen());
-        log.info("[CACHE] PUT -> notas:detalle:{}", dtoCreado.getIdExamen());
+        log.info("[CACHE] PUT -> notas:examen:{}", dtoCreado.getIdExamen());
 
         return dtoCreado;
     }
 
     @Transactional
-    @CachePut(value = "notas:detalle", key = "#id")
+    @CachePut(value = "notas:examen", key = "#id")
     public ExamenDTO actualizar(Integer id, ExamenDTO dto) {
         log.info("Actualizando examen ID: {}", id);
 
@@ -75,13 +75,13 @@ public class ExamenService {
         }
 
         ExamenDTO dtoActualizado = examenMapper.toDto(examenRepository.save(examen));
-        log.info("[CACHE] PUT -> notas:detalle:{} (Actualización)", id);
+        log.info("[CACHE] PUT -> notas:examen:{} (Actualización)", id);
 
         return dtoActualizado;
     }
 
     @Transactional(readOnly = true)
-    @Cacheable(value = "notas:detalle", key = "#id")
+    @Cacheable(value = "notas:examen", key = "#id")
     public ExamenDTO buscarPorId(Integer id) {
         // Si entra a este método, significa que no estaba en Redis (MISS).
         log.info("[CACHE] MISS -> Buscando examen ID: {} en BD", id);
@@ -117,14 +117,14 @@ public class ExamenService {
     }
 
     @Transactional
-    @CacheEvict(value = "notas:detalle", key = "#id")
+    @CacheEvict(value = "notas:examen", key = "#id")
     public void eliminarLogico(Integer id) {
         log.info("Ejecutando borrado lógico para el examen ID: {}", id);
         Examen examen = examenRepository.findByIdExamenAndActivoTrue(id)
                 .orElseThrow(() -> new EntityNotFoundException("Examen no encontrado con ID: " + id));
 
         examen.setActivo(false);
-        log.info("Examen ID: {} marcado inactivo. [CACHE] EVICT -> eliminando de notas:detalle", id);
+        log.info("Examen ID: {} marcado inactivo. [CACHE] EVICT -> eliminando de notas:examen", id);
     }
 
     /**
@@ -132,7 +132,7 @@ public class ExamenService {
      * Extrae cada DTO de la página y lo guarda en Redis de forma individual.
      */
     private void cachearPaginaIndividualmente(Page<ExamenDTO> pagina) {
-        Cache cache = cacheManager.getCache("notas:detalle");
+        Cache cache = cacheManager.getCache("notas:examen");
         if (cache != null && pagina.hasContent()) {
             pagina.getContent().forEach(dto -> cache.put(dto.getIdExamen(), dto));
             log.info("[CACHE] PUT MASIVO -> {} exámenes cacheados individualmente", pagina.getNumberOfElements());
