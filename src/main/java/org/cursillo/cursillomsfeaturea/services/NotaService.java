@@ -10,6 +10,7 @@ import org.cursillo.cursillomsfeaturea.mapper.NotaMapper;
 import org.cursillo.cursillomsfeaturea.repositories.AlumnoRepository;
 import org.cursillo.cursillomsfeaturea.repositories.ExamenRepository;
 import org.cursillo.cursillomsfeaturea.repositories.NotaRepository;
+import org.cursillo.cursillomsfeaturea.security.UsuarioActual;
 import org.springframework.cache.Cache;
 import org.springframework.cache.CacheManager;
 import org.springframework.cache.annotation.CacheEvict;
@@ -31,12 +32,13 @@ public class NotaService {
     private final ExamenRepository examenRepository;
     private final AlumnoRepository alumnoRepository;
     private final NotaMapper notaMapper;
+    private final UsuarioActual usuarioActual;
 
     // Inyectamos el CacheManager para el manejo de listas y actualizaciones internas
     private final CacheManager cacheManager;
 
     @Transactional
-    @CachePut(value = "notas:detalle", key = "#result.idNota")
+    @CachePut(value = "notas:nota", key = "#result.idNota")
     public NotaDTO crear(NotaDTO dto) {
         log.info("Iniciando registro de nota para el alumno ID: {}", dto.getIdAlumno());
 
@@ -48,12 +50,12 @@ public class NotaService {
         calcularCalificacionYEstado(nota);
 
         NotaDTO dtoCreado = notaMapper.toDto(notaRepository.save(nota));
-        log.info("[CACHE] PUT -> notas:detalle:{}", dtoCreado.getIdNota());
+        log.info("[CACHE] PUT -> notas:nota:{}", dtoCreado.getIdNota());
         return dtoCreado;
     }
 
     @Transactional
-    @CachePut(value = "notas:detalle", key = "#id")
+    @CachePut(value = "notas:nota", key = "#id")
     public NotaDTO actualizar(Integer id, NotaDTO dto) {
         log.info("Actualizando nota ID: {}", id);
 
@@ -72,7 +74,7 @@ public class NotaService {
         calcularCalificacionYEstado(nota);
 
         NotaDTO dtoActualizado = notaMapper.toDto(notaRepository.save(nota));
-        log.info("[CACHE] PUT -> notas:detalle:{} (Actualización)", id);
+        log.info("[CACHE] PUT -> notas:nota:{} (Actualización)", id);
         return dtoActualizado;
     }
 
@@ -85,7 +87,7 @@ public class NotaService {
                 .toList();
 
         // Actualización programática del caché (Spring AOP no intercepta llamadas internas)
-        Cache cache = cacheManager.getCache("notas:detalle");
+        Cache cache = cacheManager.getCache("notas:nota");
         if (cache != null) {
             notasActualizadas.forEach(dto -> cache.put(dto.getIdNota(), dto));
             log.info("[CACHE] PUT MASIVO -> {} notas actualizadas manualmente en caché", notasActualizadas.size());
@@ -95,7 +97,7 @@ public class NotaService {
     }
 
     @Transactional(readOnly = true)
-    @Cacheable(value = "notas:detalle", key = "#id")
+    @Cacheable(value = "notas:nota", key = "#id")
     public NotaDTO buscarPorId(Integer id) {
         log.info("[CACHE] MISS -> Buscando nota ID: {} en BD", id);
         return notaRepository.findByIdNotaAndActivoTrue(id)
@@ -105,8 +107,22 @@ public class NotaService {
 
     @Transactional(readOnly = true)
     public Page<NotaDTO> listarTodos(Pageable pageable) {
+        // Un alumno solo ve sus propias notas
+        if (usuarioActual.esSoloAlumno()) {
+            return listarMias(pageable);
+        }
         log.info("Listando notas con paginación");
         Page<NotaDTO> pagina = notaRepository.findByActivoTrue(pageable).map(notaMapper::toDto);
+        cachearPaginaIndividualmente(pagina);
+        return pagina;
+    }
+
+    // Notas del usuario logueado
+    @Transactional(readOnly = true)
+    public Page<NotaDTO> listarMias(Pageable pageable) {
+        log.info("Listando notas del alumno ID: {}", usuarioActual.id());
+        Page<NotaDTO> pagina = notaRepository.findByAlumno_IdUsuarioAndActivoTrue(usuarioActual.id(), pageable)
+                .map(notaMapper::toDto);
         cachearPaginaIndividualmente(pagina);
         return pagina;
     }
@@ -115,7 +131,11 @@ public class NotaService {
     public Page<NotaDTO> buscarPorExamen(Integer idExamen, String nombre, Pageable pageable) {
         log.info("Buscando notas del examen ID: {} con filtro de nombre: {}", idExamen, nombre);
         Page<NotaDTO> pagina;
-        if (nombre != null && !nombre.trim().isEmpty()) {
+        if (usuarioActual.esSoloAlumno()) {
+            // Un alumno solo ve su propia nota del examen (se ignora el filtro por nombre)
+            pagina = notaRepository.findByExamen_IdExamenAndAlumno_IdUsuarioAndActivoTrue(idExamen, usuarioActual.id(), pageable)
+                    .map(notaMapper::toDto);
+        } else if (nombre != null && !nombre.trim().isEmpty()) {
             pagina = notaRepository.findByExamen_IdExamenAndAlumno_NombreContainingIgnoreCaseAndActivoTrue(idExamen, nombre, pageable)
                     .map(notaMapper::toDto);
         } else {
@@ -127,13 +147,13 @@ public class NotaService {
     }
 
     @Transactional
-    @CacheEvict(value = "notas:detalle", key = "#id")
+    @CacheEvict(value = "notas:nota", key = "#id")
     public void eliminarLogico(Integer id) {
         log.info("Ejecutando borrado lógico para la nota ID: {}", id);
         Nota nota = notaRepository.findById(id)
                 .orElseThrow(() -> new EntityNotFoundException("Nota no encontrada con ID: " + id));
         nota.setActivo(false);
-        log.info("Nota ID: {} marcada inactiva. [CACHE] EVICT -> eliminando de notas:detalle", id);
+        log.info("Nota ID: {} marcada inactiva. [CACHE] EVICT -> eliminando de notas:nota", id);
     }
 
     private void calcularCalificacionYEstado(Nota nota) {
@@ -170,7 +190,7 @@ public class NotaService {
      * Método auxiliar para extraer elementos de Page<T> y cachearlos de forma individual.
      */
     private void cachearPaginaIndividualmente(Page<NotaDTO> pagina) {
-        Cache cache = cacheManager.getCache("notas:detalle");
+        Cache cache = cacheManager.getCache("notas:nota");
         if (cache != null && pagina.hasContent()) {
             pagina.getContent().forEach(dto -> cache.put(dto.getIdNota(), dto));
             log.info("[CACHE] PUT MASIVO -> {} notas cacheadas individualmente", pagina.getNumberOfElements());
